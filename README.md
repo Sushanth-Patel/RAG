@@ -1,4 +1,4 @@
-# RAG (Retrieval-Augmented Generation) Pipeline
+# RAG (Retrieval-Augmented Generation)
 
 A simple, production-ready system that lets you upload your own documents (PDFs, Word files, spreadsheets, web pages) and ask questions about them to get accurate, grounded AI answers backed by real citations.
 
