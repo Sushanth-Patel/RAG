@@ -348,7 +348,11 @@
         <button id="close-settings-modal-btn" class="icon-btn" aria-label="Close">&times;</button>
       </div>
       <div class="settings-body">
-        <label class="field-label" for="auth-token-input">API Bearer Token</label>
+        <label class="field-label" for="api-base-input">Backend API URL</label>
+        <input type="text" id="api-base-input" class="field-input" placeholder="https://retrieval-augmented-generation-pipeline.onrender.com">
+        <p class="field-hint">Leave blank for same-origin (local / Render). Automatically points to Render when hosted on GitHub Pages.</p>
+
+        <label class="field-label" for="auth-token-input" style="margin-top:8px;">API Bearer Token</label>
         <input type="text" id="auth-token-input" class="field-input" placeholder="Enter Bearer token">
         <p class="field-hint">Stored locally in your browser. Default uses the demo admin key.</p>
       </div>

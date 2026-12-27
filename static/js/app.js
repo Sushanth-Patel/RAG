@@ -10,9 +10,20 @@
   const STORAGE_KEY = 'agentic_rag_sessions_v2';
   const AUTH_KEY = 'agentic_rag_auth_token';
   const THEME_KEY = 'agentic_rag_theme';
+  const API_BASE_KEY = 'agentic_rag_api_base';
+  const DEFAULT_REMOTE_API = 'https://retrieval-augmented-generation-pipeline.onrender.com';
+
+  function detectDefaultApiBase() {
+    const saved = localStorage.getItem(API_BASE_KEY);
+    if (saved !== null) return saved.replace(/\/$/, '');
+    const host = window.location.hostname;
+    if (host.endsWith('github.io')) return DEFAULT_REMOTE_API;
+    return '';
+  }
 
   const state = {
     searchMode: 'auto',
+    apiBase: detectDefaultApiBase(),
     authToken: localStorage.getItem(AUTH_KEY) || 'demo-team-admin-key-not-for-production',
     theme: localStorage.getItem(THEME_KEY) || 'light',
     sessions: [],
@@ -100,6 +111,7 @@
 
     // Settings Modal
     settingsModal: $('settings-modal'),
+    apiBaseInput: $('api-base-input'),
     authTokenInput: $('auth-token-input'),
     closeSettingsBtn: $('close-settings-modal-btn'),
     cancelSettingsBtn: $('cancel-settings-btn'),
@@ -165,11 +177,15 @@
       .replace(/"/g, '&quot;');
   }
 
+  function apiUrl(path) {
+    return `${state.apiBase}${path}`;
+  }
+
   // ---------------- API Calls ----------------
   async function checkHealth() {
     try {
       const t0 = performance.now();
-      const resp = await fetch('/health');
+      const resp = await fetch(apiUrl('/health'));
       const ms = Math.round(performance.now() - t0);
       if (resp.ok) {
         DOM.statusDot.className = 'status-dot online';
@@ -186,7 +202,7 @@
 
   async function fetchConfig() {
     try {
-      const resp = await fetch('/config');
+      const resp = await fetch(apiUrl('/config'));
       if (!resp.ok) return;
       const cfg = await resp.json();
       if (cfg.active_providers?.length) {
@@ -198,7 +214,7 @@
 
   async function fetchStats() {
     try {
-      const resp = await fetch('/stats', { headers: authHeaders(false) });
+      const resp = await fetch(apiUrl('/stats'), { headers: authHeaders(false) });
       if (!resp.ok) return;
       const data = await resp.json();
       DOM.statDocs.textContent = data.document_count ?? '0';
@@ -209,7 +225,7 @@
 
   async function fetchDocuments() {
     try {
-      const resp = await fetch('/documents', { headers: authHeaders(false) });
+      const resp = await fetch(apiUrl('/documents'), { headers: authHeaders(false) });
       if (!resp.ok) return;
       const data = await resp.json();
       state.documents = data.documents || [];
@@ -224,7 +240,7 @@
     DOM.previewContent.textContent = '';
     DOM.previewModal.classList.remove('hidden');
     try {
-      const resp = await fetch(`/documents/${encodeURIComponent(filename)}/preview`, {
+      const resp = await fetch(apiUrl(`/documents/${encodeURIComponent(filename)}/preview`), {
         headers: authHeaders(false)
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -240,7 +256,7 @@
   async function deleteDocument(filename) {
     if (!confirm(`Delete "${filename}" from the knowledge base and reindex?`)) return;
     try {
-      const resp = await fetch(`/documents/${encodeURIComponent(filename)}?reindex=true`, {
+      const resp = await fetch(apiUrl(`/documents/${encodeURIComponent(filename)}?reindex=true`), {
         method: 'DELETE',
         headers: authHeaders(false)
       });
@@ -258,8 +274,8 @@
     DOM.evalBody.innerHTML = 'Loading metrics...';
     try {
       const [statsRes, evalRes] = await Promise.all([
-        fetch('/stats', { headers: authHeaders(false) }),
-        fetch('/eval/summary')
+        fetch(apiUrl('/stats'), { headers: authHeaders(false) }),
+        fetch(apiUrl('/eval/summary'))
       ]);
       const stats = statsRes.ok ? await statsRes.json() : null;
       const ev = evalRes.ok ? await evalRes.json() : null;
@@ -298,7 +314,7 @@
     DOM.reindexBtn.disabled = true;
     DOM.reindexBtnText.textContent = 'Indexing...';
     try {
-      const resp = await fetch('/reindex?strategy=semantic', {
+      const resp = await fetch(apiUrl('/reindex?strategy=semantic'), {
         method: 'POST',
         headers: authHeaders(false)
       });
@@ -621,7 +637,7 @@
     const t0 = performance.now();
     try {
       const history = s.messages.slice(-6).map((m) => ({ role: m.role, content: m.text }));
-      const resp = await fetch('/query', {
+      const resp = await fetch(apiUrl('/query'), {
         method: 'POST',
         headers: authHeaders(true),
         body: JSON.stringify({ query, conversation_history: history, search_mode: state.searchMode })
@@ -679,7 +695,7 @@
 
     try {
       const reindex = DOM.reindexToggle.checked;
-      const resp = await fetch(`/upload?reindex=${reindex}`, {
+      const resp = await fetch(apiUrl(`/upload?reindex=${reindex}`), {
         method: 'POST',
         headers: { Authorization: `Bearer ${state.authToken}` },
         body: form
@@ -729,6 +745,7 @@
 
     // Settings
     DOM.openSettingsBtn?.addEventListener('click', () => {
+      if (DOM.apiBaseInput) DOM.apiBaseInput.value = state.apiBase;
       DOM.authTokenInput.value = state.authToken;
       DOM.settingsModal.classList.remove('hidden');
     });
@@ -736,14 +753,21 @@
     DOM.closeSettingsBtn?.addEventListener('click', closeSettings);
     DOM.cancelSettingsBtn?.addEventListener('click', closeSettings);
     DOM.saveSettingsBtn?.addEventListener('click', () => {
+      if (DOM.apiBaseInput) {
+        const nextBase = DOM.apiBaseInput.value.trim().replace(/\/$/, '');
+        state.apiBase = nextBase;
+        localStorage.setItem(API_BASE_KEY, nextBase);
+      }
       const val = DOM.authTokenInput.value.trim();
       if (val) {
         state.authToken = val;
         localStorage.setItem(AUTH_KEY, val);
-        toast('API token updated');
-        fetchDocuments();
-        fetchStats();
       }
+      toast('Settings saved');
+      checkHealth();
+      fetchConfig();
+      fetchDocuments();
+      fetchStats();
       closeSettings();
     });
 
