@@ -1,16 +1,16 @@
 # Retrieval-Augmented Generation (RAG) Pipeline
 
-A production-oriented **Agentic RAG** application built with **FastAPI**, **LangGraph**, **ChromaDB**, and **BM25 hybrid search** — complete with a modern Light/Dark web workspace, multi-format document management, security guardrails, live web grounding, and automated evaluation benchmarks.
+A production-oriented **Agentic RAG** application built with **FastAPI**, **LangGraph**, **ChromaDB**, and **BM25 hybrid search**, complete with a modern Light/Dark web workspace, multi-format document management, security guardrails, live web grounding, and automated evaluation benchmarks.
 
 ---
 
 ## Key Features
 
-- **Hybrid Retrieval
-- **Multi-Mode Agentic Routing
-- **Full Document Lifecycle
-- **Security Guardrails
-- **Multi-Provider LLM Fallback
+- **Hybrid Retrieval:** Combines ChromaDB vector search with BM25 lexical scoring and RRF fusion.
+- **Multi-Mode Agentic Routing:** LangGraph agent decides when to retrieve locally, search the web, or respond directly.
+- **Full Document Lifecycle:** Upload, parse, chunk, and query PDF, DOCX, XLSX, MD, TXT, and JSON files.
+- **Security Guardrails:** Input prompt-injection screening and output PII redaction.
+- **Multi-Provider LLM Fallback:** Supports Groq, Gemini, OpenRouter, OpenAI, and DashScope with offline mock mode.
 
 ---
 
@@ -63,8 +63,8 @@ Copy `.env.example` to `.env` and configure any providers you want to enable:
 ### Local
 
 ```bash
-git clone https://github.com/Sushanth-Patel/Retrieval-Augmented-Generation-Pipeline.git
-cd Retrieval-Augmented-Generation-Pipeline
+git clone https://github.com/Sushanth-Patel/RAG.git
+cd RAG
 
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
@@ -121,4 +121,10 @@ pytest
 
 ## Author
 
-Built by **[Sushanth Patel](https://github.com/Sushanth-Patel)**. Contributions and issues are welcome on [GitHub Issues](https://github.com/Sushanth-Patel/Retrieval-Augmented-Generation-Pipeline/issues).
+Built by **[Sushanth Patel](https://github.com/Sushanth-Patel)**. Contributions and issues are welcome on [GitHub Issues](https://github.com/Sushanth-Patel/RAG/issues).
+
+---
+
+## License
+
+Licensed under the [MIT License](./LICENSE).
