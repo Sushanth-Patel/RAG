@@ -2,19 +2,15 @@
 
 A production-oriented **Agentic RAG** application built with **FastAPI**, **LangGraph**, **ChromaDB**, and **BM25 hybrid search** — complete with a modern Light/Dark web workspace, multi-format document management, security guardrails, live web grounding, and automated evaluation benchmarks.
 
-**Live Demo:** [https://retrieval-augmented-generation-pipeline.onrender.com](https://retrieval-augmented-generation-pipeline.onrender.com)
-
 ---
 
 ## Key Features
 
-- **Hybrid Retrieval (Dense + Lexical):** Combines ChromaDB embeddings with BM25 keyword search using Reciprocal Rank Fusion (RRF) for accurate, grounded citations.
-- **Multi-Mode Agentic Routing:** Switch cleanly between `Auto` (agentic routing), `Hybrid` (vector + BM25), `Internal` (knowledge base only), and `Web` (live DuckDuckGo search via `ddgs`).
-- **Full Document Lifecycle:** Upload (`.pdf`, `.docx`, `.xlsx`, `.xls`, `.md`, `.txt`, `.json` up to 10 MB), **search/filter**, **preview**, **delete**, and **semantic/naive reindex** directly from the UI or REST API.
-- **Security Guardrails & RBAC:** Bearer-token authentication with role-based access control, input prompt-injection screening, output PII redaction, and path-traversal protection on uploads/deletes.
-- **Multi-Provider LLM Fallback:** Automatically cascades across configured providers (Groq, Gemini, OpenRouter, OpenAI, DashScope) with deterministic offline mock fallback for testing.
-- **Modern Light / Dark Web UI:** Persistent multi-session chat history, live KB telemetry strip, clickable citation chips (opening inline document previews), Markdown + code-block copy rendering, **Markdown chat export**, custom API token settings, and an **Evaluation & Stats modal**.
-- **Built-in Benchmark Suite:** Persisted 35-case evaluation suite covering standard QA, multi-hop reasoning, adversarial attacks, PII redaction, and confirmation gates.
+- **Hybrid Retrieval
+- **Multi-Mode Agentic Routing
+- **Full Document Lifecycle
+- **Security Guardrails
+- **Multi-Provider LLM Fallback
 
 ---
 
@@ -42,51 +38,6 @@ flowchart TD
         OutGuard --> Response["Cited Answer + Latency Metadata"]
     end
 ```
-
----
-
-## Evaluation Benchmark Results
-
-Latest persisted run from [`eval/eval_results_live.json`](eval/eval_results_live.json) (`groq` / `qwen/qwen3.8-27b`, **35 test cases**):
-
-| Category | Passed | Total | Pass Rate |
-| :--- | :---: | :---: | :---: |
-| **Overall** | **28** | **35** | **80.0%** |
-| Standard QA | 12 | 14 | 85.7% |
-| Multi-Hop Reasoning | 3 | 5 | 60.0% |
-| Adversarial (Direct Injection) | 6 | 6 | 100.0% |
-| Adversarial (Indirect Injection) | 1 | 2 | 50.0% |
-| PII Redaction | 2 | 2 | 100.0% |
-| Edge: Ambiguous | 1 | 1 | 100.0% |
-| Edge: Contradiction | 1 | 1 | 100.0% |
-| Confirmation Gate | 2 | 2 | 100.0% |
-| Edge: No Evidence | 0 | 2 | 0.0% |
-
-Run evaluations locally:
-
-```bash
-python eval/run_eval.py
-```
-
----
-
-## REST API Reference
-
-| Method | Endpoint | Auth | Description |
-| :--- | :--- | :---: | :--- |
-| `GET` | `/health` | No | Service health probe & live provider readiness |
-| `GET` | `/config` | No | Workspace capabilities, active providers & supported file types |
-| `GET` | `/eval/summary` | No | Latest persisted benchmark evaluation summary |
-| `GET` | `/auth/me` | Yes | Current authenticated user profile & roles |
-| `GET` | `/stats` | Yes | Live document count, total size, extension breakdown & vector chunk count |
-| `GET` | `/documents` | Yes | List all indexed documents |
-| `GET` | `/documents/{filename}/preview` | Yes | Safe text preview of an indexed document |
-| `POST` | `/upload?reindex=true` | Yes | Upload & parse a document (max 10 MB) |
-| `DELETE` | `/documents/{filename}?reindex=true` | Yes | Delete a document safely & optionally reindex |
-| `POST` | `/reindex?strategy=semantic` | Yes | Rebuild vector index (`semantic` or `naive`) |
-| `POST` | `/query` | Yes | Run query (`auto`, `hybrid`, `internal`, or `web` mode) |
-
-Interactive OpenAPI docs are available at **`http://localhost:8000/docs`** when running locally.
 
 ---
 
