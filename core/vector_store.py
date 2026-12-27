@@ -140,12 +140,14 @@ class VectorStore:
         return self.collection.count()
 
     def clear(self):
-        """Removes the existing collection and creates a fresh one."""
-        self.client.delete_collection(name=self.collection_name)
-        self.collection = self.client.get_or_create_collection(
-            name=self.collection_name,
-            metadata={"hnsw:space": "cosine"}
-        )
+        """Removes the existing collection and resets lazy handles so it recreates cleanly."""
+        _ = self.collection  # Ensure lazy client is initialized
+        if self.client is not None:
+            try:
+                self.client.delete_collection(name=self.collection_name)
+            except Exception:
+                pass
+        self._collection = None
         self.bm25 = None
 
     def add_chunks(self, chunks: List[DocumentChunk], batch_size: int = 100):
