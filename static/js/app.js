@@ -1,801 +1,163 @@
 /**
- * Agentic RAG Pipeline — Modern Production Frontend Engine
- * Real features: Multi-session management, Knowledge Base document explorer,
- * search modes (Auto / Hybrid / Internal / Web), file ingestion, and 24/7 keep-alive.
+ * RAG Pipeline v2 — Modern Light/Dark Interactive Frontend
+ * Features: Multi-session chat, document search/preview/delete, eval dashboard,
+ * dark/light theme, Markdown export, copy answer/code, custom API token settings.
  */
 
 (function () {
   'use strict';
 
-  // ---------------------------------------------------------------------------
-  // Application State
-  // ---------------------------------------------------------------------------
   const STORAGE_KEY = 'agentic_rag_sessions_v2';
-  const AUTH_STORAGE_KEY = 'agentic_rag_auth_token';
+  const AUTH_KEY = 'agentic_rag_auth_token';
+  const THEME_KEY = 'agentic_rag_theme';
 
-  let state = {
-    searchMode: 'auto', // 'auto' | 'hybrid' | 'internal' | 'web'
-    isMock: false,
-    authToken: localStorage.getItem(AUTH_STORAGE_KEY) || 'demo-team-admin-key-not-for-production',
+  const state = {
+    searchMode: 'auto',
+    authToken: localStorage.getItem(AUTH_KEY) || 'demo-team-admin-key-not-for-production',
+    theme: localStorage.getItem(THEME_KEY) || 'light',
     sessions: [],
     activeSessionId: null,
     documents: [],
+    docFilter: '',
     pendingUploadFile: null,
-    config: null,
+    activePreviewFile: null,
     heartbeatTimer: null
   };
 
-  // ---------------------------------------------------------------------------
-  // DOM Elements (Safe Resolution)
-  // ---------------------------------------------------------------------------
+  const $ = (id) => document.getElementById(id);
+
   const DOM = {
-    sidebar: document.getElementById('sidebar'),
-    toggleSidebarBtn: document.getElementById('toggle-sidebar-btn'),
-    newChatBtn: document.getElementById('new-chat-btn'),
-    chatsList: document.getElementById('chats-list'),
-    docsCompactList: document.getElementById('docs-compact-list'),
-    docCounter: document.getElementById('doc-counter'),
-    sidebarUploadBtn: document.getElementById('sidebar-upload-btn'),
-    reindexBtn: document.getElementById('reindex-button'),
-    reindexBtnText: document.getElementById('reindex-button-text'),
+    sidebar: $('sidebar'),
+    toggleSidebarBtn: $('toggle-sidebar-btn'),
+    newChatBtn: $('new-chat-btn'),
+    clearChatsBtn: $('clear-chats-btn'),
+    chatsList: $('chats-list'),
+    docsList: $('docs-compact-list'),
+    docCounter: $('doc-counter'),
+    docSearchInput: $('doc-search-input'),
+    sidebarUploadBtn: $('sidebar-upload-btn'),
+    reindexBtn: $('reindex-button'),
+    reindexBtnText: $('reindex-button-text'),
 
-    activeChatTitle: document.getElementById('active-chat-title'),
-    backendStatusDot: document.getElementById('backend-status-dot'),
-    backendStatusText: document.getElementById('backend-status-text'),
-    providerChainText: document.getElementById('provider-chain-text'),
-    modeTagDisplay: document.getElementById('mode-tag-display'),
+    statDocs: $('stat-docs-val'),
+    statChunks: $('stat-chunks-val'),
+    statSize: $('stat-size-val'),
 
-    chatViewport: document.getElementById('chat-viewport'),
-    welcomeContainer: document.getElementById('welcome-container'),
-    messagesStream: document.getElementById('messages-stream'),
+    statusDot: $('backend-status-dot'),
+    statusText: $('backend-status-text'),
+    providerText: $('provider-chain-text'),
+    modeTag: $('mode-tag-display'),
+    activeTitle: $('active-chat-title'),
 
-    rateLimitBanner: document.getElementById('rate-limit-banner'),
-    rateLimitMessage: document.getElementById('rate-limit-message'),
-    guardrailBanner: document.getElementById('guardrail-alert-banner'),
-    guardrailReason: document.getElementById('guardrail-violation-reason'),
-    closeGuardrailBtn: document.getElementById('close-guardrail-btn'),
+    viewport: $('chat-viewport'),
+    welcome: $('welcome-container'),
+    stream: $('messages-stream'),
 
-    chatInput: document.getElementById('chat-input'),
-    webTogglePill: document.getElementById('web-toggle-pill'),
-    composerAttachBtn: document.getElementById('composer-attach-btn'),
-    sendBtn: document.getElementById('send-btn'),
+    rateBanner: $('rate-limit-banner'),
+    rateMsg: $('rate-limit-message'),
+    guardBanner: $('guardrail-alert-banner'),
+    guardMsg: $('guardrail-violation-reason'),
+    closeGuardBtn: $('close-guardrail-btn'),
 
-    // Modals
-    uploadModal: document.getElementById('upload-modal'),
-    closeUploadModalBtn: document.getElementById('close-upload-modal-btn'),
-    cancelUploadBtn: document.getElementById('cancel-upload-btn'),
-    submitUploadBtn: document.getElementById('submit-upload-btn'),
-    uploadDropzone: document.getElementById('upload-dropzone'),
-    dropzoneFilename: document.getElementById('dropzone-filename'),
-    dropzoneBrowseBtn: document.getElementById('dropzone-browse-btn'),
-    uploadFileInput: document.getElementById('upload-file-input'),
-    uploadReindexToggle: document.getElementById('upload-reindex-toggle'),
-    uploadProgressWrap: document.getElementById('upload-progress-wrap'),
-    uploadProgressBar: document.getElementById('upload-progress-bar')
+    input: $('chat-input'),
+    webToggle: $('web-toggle-pill'),
+    attachBtn: $('composer-attach-btn'),
+    sendBtn: $('send-btn'),
+
+    openEvalBtn: $('open-eval-btn'),
+    exportChatBtn: $('export-chat-btn'),
+    themeBtn: $('theme-toggle-btn'),
+    moonIcon: $('theme-icon-moon'),
+    sunIcon: $('theme-icon-sun'),
+    openSettingsBtn: $('open-settings-btn'),
+
+    // Upload Modal
+    uploadModal: $('upload-modal'),
+    closeUploadBtn: $('close-upload-modal-btn'),
+    cancelUploadBtn: $('cancel-upload-btn'),
+    submitUploadBtn: $('submit-upload-btn'),
+    dropzone: $('upload-dropzone'),
+    dropzoneBrowseBtn: $('dropzone-browse-btn'),
+    dropzoneFile: $('dropzone-filename'),
+    fileInput: $('upload-file-input'),
+    reindexToggle: $('upload-reindex-toggle'),
+    progressWrap: $('upload-progress-wrap'),
+    progressBar: $('upload-progress-bar'),
+
+    // Preview Modal
+    previewModal: $('preview-modal'),
+    previewName: $('preview-filename'),
+    previewMeta: $('preview-meta'),
+    previewContent: $('preview-content'),
+    previewDeleteBtn: $('preview-delete-btn'),
+    closePreviewBtn: $('close-preview-modal-btn'),
+
+    // Eval Modal
+    evalModal: $('eval-modal'),
+    evalSubtitle: $('eval-subtitle'),
+    evalBody: $('eval-body'),
+    closeEvalBtn: $('close-eval-modal-btn'),
+
+    // Settings Modal
+    settingsModal: $('settings-modal'),
+    authTokenInput: $('auth-token-input'),
+    closeSettingsBtn: $('close-settings-modal-btn'),
+    cancelSettingsBtn: $('cancel-settings-btn'),
+    saveSettingsBtn: $('save-settings-btn'),
+
+    toasts: $('toast-container')
   };
 
-  // ---------------------------------------------------------------------------
-  // Initialization
-  // ---------------------------------------------------------------------------
   function init() {
-    loadSessionsFromStorage();
-    setupEventListeners();
+    applyTheme(state.theme);
+    loadSessions();
+    bindEvents();
     checkHealth();
-    fetchSystemConfig();
+    fetchConfig();
     fetchDocuments();
-    startClientHeartbeat();
+    fetchStats();
 
     if (state.sessions.length === 0) {
-      createNewSession();
+      createSession();
     } else {
       switchSession(state.sessions[0].id);
     }
-  }
 
-  // ---------------------------------------------------------------------------
-  // 24/7 Client-Side Heartbeat (Keeps Render Server Active While Browser is Open)
-  // ---------------------------------------------------------------------------
-  function startClientHeartbeat() {
     if (state.heartbeatTimer) clearInterval(state.heartbeatTimer);
-    // Ping every 3 minutes so server never sleeps while user is on page
-    state.heartbeatTimer = setInterval(() => {
-      checkHealth();
-    }, 180000);
+    state.heartbeatTimer = setInterval(checkHealth, 180000);
   }
 
-  // ---------------------------------------------------------------------------
-  // Health & Config Calls
-  // ---------------------------------------------------------------------------
-  async function checkHealth() {
-    try {
-      const startMs = Date.now();
-      const resp = await fetch('/health');
-      const latencyMs = Date.now() - startMs;
-      if (resp.ok) {
-        if (DOM.backendStatusDot) DOM.backendStatusDot.className = 'status-dot online';
-        if (DOM.backendStatusText) DOM.backendStatusText.textContent = `Connected (${latencyMs}ms)`;
-      } else {
-        if (DOM.backendStatusDot) DOM.backendStatusDot.className = 'status-dot offline';
-        if (DOM.backendStatusText) DOM.backendStatusText.textContent = 'Degraded';
-      }
-    } catch (e) {
-      if (DOM.backendStatusDot) DOM.backendStatusDot.className = 'status-dot offline';
-      if (DOM.backendStatusText) DOM.backendStatusText.textContent = 'Reconnecting...';
-    }
+  function applyTheme(theme) {
+    state.theme = theme === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    localStorage.setItem(THEME_KEY, state.theme);
+    DOM.moonIcon?.classList.toggle('hidden', state.theme === 'dark');
+    DOM.sunIcon?.classList.toggle('hidden', state.theme === 'light');
   }
 
-  async function fetchSystemConfig() {
-    try {
-      const resp = await fetch('/config');
-      if (resp.ok) {
-        const config = await resp.json();
-        state.config = config;
-        if (DOM.providerChainText && config.active_providers && config.active_providers.length > 0) {
-          DOM.providerChainText.textContent = config.active_providers.map(p => p.toUpperCase()).join(' → ');
-        }
-        if (DOM.modeTagDisplay) {
-          DOM.modeTagDisplay.textContent = config.is_live_ready ? 'Live Groq / Gemini' : 'Local Fallback Engine';
-        }
-      }
-    } catch (e) {
-      console.warn('System config fetch non-critical warning:', e);
-    }
+  function toast(msg, type = 'ok') {
+    if (!DOM.toasts) return;
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = msg;
+    DOM.toasts.appendChild(el);
+    setTimeout(() => el.remove(), 3200);
   }
 
-  async function fetchDocuments() {
-    try {
-      const resp = await fetch('/documents', {
-        headers: getAuthHeaders()
-      });
-      if (resp.ok) {
-        const data = await resp.json();
-        state.documents = data.documents || [];
-        renderSidebarDocuments();
-      }
-    } catch (e) {
-      console.warn('Documents fetch warning:', e);
-    }
+  function authHeaders(json = true) {
+    const h = { Authorization: `Bearer ${state.authToken}` };
+    if (json) h['Content-Type'] = 'application/json';
+    return h;
   }
 
-  // ---------------------------------------------------------------------------
-  // Session & Local Storage Management
-  // ---------------------------------------------------------------------------
-  function loadSessionsFromStorage() {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        state.sessions = JSON.parse(raw);
-      }
-    } catch (e) {
-      console.error('Failed to load sessions from storage:', e);
-      state.sessions = [];
-    }
+  function formatBytes(bytes) {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
 
-  function saveSessionsToStorage() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.sessions));
-    } catch (e) {
-      console.error('Failed to save sessions to storage:', e);
-    }
-  }
-
-  function createNewSession() {
-    const session = {
-      id: 'session_' + Date.now(),
-      title: 'New Conversation',
-      createdAt: new Date().toISOString(),
-      messages: []
-    };
-    state.sessions.unshift(session);
-    saveSessionsToStorage();
-    switchSession(session.id);
-  }
-
-  function switchSession(sessionId) {
-    state.activeSessionId = sessionId;
-    const session = state.sessions.find(s => s.id === sessionId);
-    if (!session) return;
-
-    if (DOM.activeChatTitle) DOM.activeChatTitle.textContent = session.title;
-    renderSidebarChats();
-    renderMessagesStream(session.messages);
-  }
-
-  function deleteSession(sessionId, e) {
-    if (e) e.stopPropagation();
-    state.sessions = state.sessions.filter(s => s.id !== sessionId);
-    saveSessionsToStorage();
-    if (state.sessions.length === 0) {
-      createNewSession();
-    } else {
-      switchSession(state.sessions[0].id);
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // API Requests & Execution Loop
-  // ---------------------------------------------------------------------------
-  function getAuthHeaders() {
-    return {
-      'Authorization': `Bearer ${state.authToken}`,
-      'Content-Type': 'application/json'
-    };
-  }
-
-  async function sendQueryToAgent(userQuery) {
-    const session = state.sessions.find(s => s.id === state.activeSessionId);
-    if (!session) return;
-
-    // Multi-turn context: take last 6 messages
-    const history = session.messages.slice(-6).map(m => ({
-      role: m.role,
-      content: m.text
-    }));
-
-    const body = {
-      query: userQuery,
-      conversation_history: history,
-      search_mode: state.searchMode
-    };
-
-    const response = await fetch('/query', {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(body)
-    });
-
-    if (response.status === 400) {
-      const errData = await response.json();
-      const detail = errData.detail || {};
-      return {
-        is_error: true,
-        error_type: 'guardrail',
-        answer: `🛡️ **Security Guardrail Intercepted Query**\n\n${detail.reason || 'Query rejected due to safety policy violation.'}`,
-        sources: [],
-        structured_sources: { internal: [], web: [] },
-        validation: { is_grounded: false, confidence: 0, reasoning: detail.reason || 'Guardrail flagged' }
-      };
-    } else if (response.status === 429) {
-      const errData = await response.json();
-      return {
-        is_error: true,
-        error_type: 'rate_limit',
-        answer: `⚠️ **Rate Limit Exceeded**\n\n${errData.message || 'Upstream provider capacity reached. Please wait a moment and retry.'}`,
-        sources: [],
-        structured_sources: { internal: [], web: [] }
-      };
-    }
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Server responded with ${response.status}: ${errText}`);
-    }
-
-    return await response.json();
-  }
-
-  async function handleSendMessage(customPrompt) {
-    const promptText = (customPrompt || (DOM.chatInput ? DOM.chatInput.value : '')).trim();
-    if (!promptText) return;
-
-    if (!customPrompt && DOM.chatInput) {
-      DOM.chatInput.value = '';
-      DOM.chatInput.style.height = 'auto';
-      updateSendButtonState();
-    }
-
-    const session = state.sessions.find(s => s.id === state.activeSessionId);
-    if (!session) return;
-
-    // Auto-title session from first query
-    if (session.messages.length === 0) {
-      session.title = promptText.length > 28 ? promptText.substring(0, 28) + '...' : promptText;
-      if (DOM.activeChatTitle) DOM.activeChatTitle.textContent = session.title;
-      renderSidebarChats();
-    }
-
-    // 1. Append User Message
-    const userMsg = { role: 'user', text: promptText, timestamp: new Date().toISOString() };
-    session.messages.push(userMsg);
-    saveSessionsToStorage();
-    renderMessagesStream(session.messages);
-
-    // 2. Append Pending Assistant Shell
-    const pendingId = 'msg_' + Date.now();
-    renderPendingAssistantMessage(pendingId);
-
-    try {
-      // 3. Query Backend
-      const responseData = await sendQueryToAgent(promptText);
-
-      // Remove pending animation
-      const pendingEl = document.getElementById(pendingId);
-      if (pendingEl) pendingEl.remove();
-
-      // 4. Append Assistant Message
-      const assistantMsg = {
-        role: 'assistant',
-        text: responseData.answer,
-        sources: responseData.sources || [],
-        structuredSources: responseData.structured_sources || { internal: [], web: [] },
-        validation: responseData.validation || {},
-        searchMode: responseData.search_mode || state.searchMode,
-        isError: responseData.is_error || false,
-        timestamp: new Date().toISOString()
-      };
-
-      session.messages.push(assistantMsg);
-      saveSessionsToStorage();
-      renderMessagesStream(session.messages);
-
-    } catch (err) {
-      console.error('Query execution error:', err);
-      const pendingEl = document.getElementById(pendingId);
-      if (pendingEl) pendingEl.remove();
-
-      session.messages.push({
-        role: 'assistant',
-        text: `⚠️ **Connection Error**\n\nCould not reach the RAG API server. The server may be warming up or reconnecting. Please retry in a few seconds.`,
-        sources: [],
-        structuredSources: { internal: [], web: [] },
-        isError: true,
-        timestamp: new Date().toISOString()
-      });
-      saveSessionsToStorage();
-      renderMessagesStream(session.messages);
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Rendering Methods
-  // ---------------------------------------------------------------------------
-  function renderSidebarChats() {
-    if (!DOM.chatsList) return;
-    DOM.chatsList.innerHTML = '';
-    state.sessions.forEach(session => {
-      const item = document.createElement('div');
-      item.className = `chat-item ${session.id === state.activeSessionId ? 'active' : ''}`;
-      item.onclick = () => switchSession(session.id);
-
-      item.innerHTML = `
-        <span class="chat-item-title">${escapeHtml(session.title)}</span>
-        <button class="chat-item-delete" title="Delete conversation">&times;</button>
-      `;
-
-      const delBtn = item.querySelector('.chat-item-delete');
-      if (delBtn) delBtn.onclick = (e) => deleteSession(session.id, e);
-      DOM.chatsList.appendChild(item);
-    });
-  }
-
-  function renderSidebarDocuments() {
-    if (DOM.docCounter) {
-      DOM.docCounter.textContent = `${state.documents.length} files`;
-    }
-    if (!DOM.docsCompactList) return;
-
-    if (!state.documents || state.documents.length === 0) {
-      DOM.docsCompactList.innerHTML = '<div class="doc-empty-state">No documents indexed. Click Upload to add.</div>';
-      return;
-    }
-
-    DOM.docsCompactList.innerHTML = '';
-    state.documents.forEach(doc => {
-      const item = document.createElement('div');
-      item.className = 'doc-compact-item';
-      const cleanExt = (doc.suffix || '').replace('.', '').toUpperCase();
-      const kbSize = doc.size_bytes ? `${(doc.size_bytes / 1024).toFixed(1)} KB` : '';
-
-      item.innerHTML = `
-        <div class="doc-item-main">
-          <span class="doc-ext-badge ext-${cleanExt.toLowerCase()}">${cleanExt}</span>
-          <span class="doc-compact-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</span>
-        </div>
-        <span class="doc-item-size">${kbSize}</span>
-      `;
-
-      // Clicking a document loads a quick prompt about it into the input
-      item.onclick = () => {
-        if (DOM.chatInput) {
-          DOM.chatInput.value = `Explain the key points and details in ${doc.filename}.`;
-          DOM.chatInput.focus();
-          updateSendButtonState();
-        }
-      };
-
-      DOM.docsCompactList.appendChild(item);
-    });
-  }
-
-  function renderMessagesStream(messages) {
-    if (!DOM.messagesStream) return;
-
-    if (!messages || messages.length === 0) {
-      if (DOM.welcomeContainer) DOM.welcomeContainer.classList.remove('hidden');
-      DOM.messagesStream.innerHTML = '';
-      return;
-    }
-
-    if (DOM.welcomeContainer) DOM.welcomeContainer.classList.add('hidden');
-    DOM.messagesStream.innerHTML = '';
-
-    messages.forEach((msg, idx) => {
-      if (msg.role === 'user') {
-        const row = document.createElement('div');
-        row.className = 'message-row user';
-        row.innerHTML = `
-          <div class="user-bubble">
-            <div class="bubble-text">${escapeHtml(msg.text)}</div>
-          </div>
-        `;
-        DOM.messagesStream.appendChild(row);
-      } else {
-        const row = document.createElement('div');
-        row.className = 'message-row assistant';
-
-        const modeBadgeText = msg.searchMode === 'web' ? '🌐 Live Web Search' :
-                             msg.searchMode === 'hybrid' ? '⚡ Hybrid RAG' :
-                             msg.searchMode === 'internal' ? '📚 Knowledge Base Only' : '✨ Dynamic Agentic Search';
-
-        const sourcesHtml = buildSourcesHtml(msg.structuredSources, msg.sources);
-        const uniqueCopyId = `copy_msg_${idx}`;
-
-        row.innerHTML = `
-          <div class="assistant-bubble-container">
-            <div class="assistant-avatar">AI</div>
-            <div class="assistant-content-wrap">
-              <div class="assistant-meta-bar">
-                <span class="thought-pill">${modeBadgeText}</span>
-                <button class="btn-copy-msg" data-text="${escapeHtml(msg.text)}" onclick="copyMessageText(this)" title="Copy entire response">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-                  </svg>
-                  <span>Copy</span>
-                </button>
-              </div>
-
-              <div class="assistant-markdown-body">${formatMarkdown(msg.text)}</div>
-              ${sourcesHtml}
-            </div>
-          </div>
-        `;
-        DOM.messagesStream.appendChild(row);
-      }
-    });
-
-    scrollToBottom();
-  }
-
-  function renderPendingAssistantMessage(elementId) {
-    if (!DOM.messagesStream) return;
-    const row = document.createElement('div');
-    row.className = 'message-row assistant';
-    row.id = elementId;
-    row.innerHTML = `
-      <div class="assistant-bubble-container">
-        <div class="assistant-avatar">AI</div>
-        <div class="assistant-content-wrap">
-          <div class="thought-pill running">
-            <span class="pulse-spinner"></span>
-            <span>Retrieving knowledge base evidence & synthesizing response...</span>
-          </div>
-        </div>
-      </div>
-    `;
-    DOM.messagesStream.appendChild(row);
-    scrollToBottom();
-  }
-
-  function buildSourcesHtml(structuredSources, legacySources) {
-    const internalList = (structuredSources && structuredSources.internal) || [];
-    const webList = (structuredSources && structuredSources.web) || [];
-
-    if (internalList.length === 0 && webList.length === 0 && (!legacySources || legacySources.length === 0)) {
-      return '';
-    }
-
-    let pills = [];
-    const seenDomains = new Set();
-
-    // Internal document pills
-    internalList.forEach(src => {
-      pills.push(`
-        <span class="source-badge internal" title="Internal knowledge base chunk">
-          📄 ${escapeHtml(src.source)}
-        </span>
-      `);
-    });
-
-    // Web source pills
-    webList.forEach(w => {
-      const domain = w.domain || 'web';
-      if (!seenDomains.has(domain)) {
-        seenDomains.add(domain);
-        pills.push(`
-          <a href="${escapeHtml(w.url)}" target="_blank" rel="noopener noreferrer" class="source-badge web" title="${escapeHtml(w.title || domain)}">
-            🌐 ${escapeHtml(domain)}
-          </a>
-        `);
-      }
-    });
-
-    // Fallback legacy sources
-    if (pills.length === 0 && legacySources) {
-      legacySources.forEach(s => {
-        pills.push(`<span class="source-badge internal">📄 ${escapeHtml(s)}</span>`);
-      });
-    }
-
-    return `
-      <div class="sources-tray">
-        <span class="sources-label">Citations & Sources:</span>
-        <div class="sources-list">${pills.join('')}</div>
-      </div>
-    `;
-  }
-
-  // ---------------------------------------------------------------------------
-  // Reindex & Upload Logic (Real Backend Handlers)
-  // ---------------------------------------------------------------------------
-  async function triggerReindex() {
-    if (DOM.reindexBtnText) DOM.reindexBtnText.textContent = 'Reindexing...';
-    if (DOM.reindexBtn) DOM.reindexBtn.disabled = true;
-
-    try {
-      const resp = await fetch('/reindex', {
-        method: 'POST',
-        headers: getAuthHeaders()
-      });
-
-      if (resp.ok) {
-        const data = await resp.json();
-        if (DOM.reindexBtnText) DOM.reindexBtnText.textContent = `Indexed ${data.chunks_indexed} chunks!`;
-        fetchDocuments();
-      } else {
-        const err = await resp.json();
-        alert(`Reindex failed: ${err.detail || 'Permission denied'}`);
-        if (DOM.reindexBtnText) DOM.reindexBtnText.textContent = 'Reindex KB';
-      }
-    } catch (e) {
-      console.error(e);
-      if (DOM.reindexBtnText) DOM.reindexBtnText.textContent = 'Reindex KB';
-    } finally {
-      setTimeout(() => {
-        if (DOM.reindexBtnText) DOM.reindexBtnText.textContent = 'Reindex KB';
-        if (DOM.reindexBtn) DOM.reindexBtn.disabled = false;
-      }, 3500);
-    }
-  }
-
-  function setupUploadDropzone() {
-    const dropzone = DOM.uploadDropzone;
-    const fileInput = DOM.uploadFileInput;
-    if (!dropzone || !fileInput) return;
-
-    if (DOM.dropzoneBrowseBtn) {
-      DOM.dropzoneBrowseBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        fileInput.click();
-      });
-    }
-
-    dropzone.addEventListener('click', () => fileInput.click());
-
-    dropzone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-      dropzone.classList.add('dragover');
-    });
-
-    dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-
-    dropzone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      dropzone.classList.remove('dragover');
-      if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-        setSelectedFile(e.dataTransfer.files[0]);
-      }
-    });
-
-    fileInput.addEventListener('change', () => {
-      if (fileInput.files && fileInput.files[0]) {
-        setSelectedFile(fileInput.files[0]);
-      }
-    });
-
-    if (DOM.submitUploadBtn) DOM.submitUploadBtn.addEventListener('click', handleFileUpload);
-  }
-
-  function setSelectedFile(file) {
-    state.pendingUploadFile = file;
-    if (DOM.dropzoneFilename) DOM.dropzoneFilename.textContent = `Selected: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`;
-    if (DOM.submitUploadBtn) DOM.submitUploadBtn.disabled = false;
-  }
-
-  async function handleFileUpload() {
-    if (!state.pendingUploadFile) return;
-
-    if (DOM.uploadProgressWrap) DOM.uploadProgressWrap.classList.remove('hidden');
-    if (DOM.submitUploadBtn) DOM.submitUploadBtn.disabled = true;
-
-    const formData = new FormData();
-    formData.append('file', state.pendingUploadFile);
-
-    const shouldReindex = DOM.uploadReindexToggle ? DOM.uploadReindexToggle.checked : true;
-    const reindexParam = `?reindex=${shouldReindex}`;
-
-    try {
-      const resp = await fetch(`/upload${reindexParam}`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${state.authToken}`
-        },
-        body: formData
-      });
-
-      if (resp.ok) {
-        const data = await resp.json();
-        closeUploadModal();
-        fetchDocuments();
-
-        const session = state.sessions.find(s => s.id === state.activeSessionId);
-        if (session) {
-          session.messages.push({
-            role: 'assistant',
-            text: `📄 **Document Ingested Successfully**\n\n- File: \`${data.filename}\`\n- Size: \`${(data.size_bytes / 1024).toFixed(1)} KB\`\n- Chunks Indexed: \`${data.chunks_indexed}\`\n\nThe vector knowledge base has been updated. You can now ask any question regarding this document!`,
-            sources: [data.filename],
-            structuredSources: { internal: [{ source: data.filename }], web: [] },
-            timestamp: new Date().toISOString()
-          });
-          saveSessionsToStorage();
-          renderMessagesStream(session.messages);
-        }
-      } else {
-        const err = await resp.json();
-        alert(`Upload failed: ${err.detail || 'Error uploading document'}`);
-      }
-    } catch (e) {
-      console.error(e);
-      alert('Upload failed due to network error.');
-    } finally {
-      if (DOM.uploadProgressWrap) DOM.uploadProgressWrap.classList.add('hidden');
-      if (DOM.submitUploadBtn) DOM.submitUploadBtn.disabled = false;
-    }
-  }
-
-  function openUploadModal() {
-    if (DOM.uploadModal) {
-      DOM.uploadModal.classList.remove('hidden');
-      state.pendingUploadFile = null;
-      if (DOM.dropzoneFilename) DOM.dropzoneFilename.textContent = 'No file selected';
-      if (DOM.submitUploadBtn) DOM.submitUploadBtn.disabled = true;
-    }
-  }
-
-  function closeUploadModal() {
-    if (DOM.uploadModal) DOM.uploadModal.classList.add('hidden');
-  }
-
-  // ---------------------------------------------------------------------------
-  // Event Listeners & Interaction Handlers
-  // ---------------------------------------------------------------------------
-  function setupEventListeners() {
-    // Sidebar toggle
-    if (DOM.toggleSidebarBtn && DOM.sidebar) {
-      DOM.toggleSidebarBtn.addEventListener('click', () => {
-        DOM.sidebar.classList.toggle('collapsed');
-      });
-    }
-
-    // New Chat
-    if (DOM.newChatBtn) DOM.newChatBtn.addEventListener('click', createNewSession);
-
-    // Search Mode Selector Buttons (Auto, Hybrid, Internal Only, Web Search)
-    document.querySelectorAll('.mode-pill').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.mode-pill').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        state.searchMode = btn.dataset.mode || 'auto';
-        updateWebTogglePillState();
-      });
-    });
-
-    // Web Search Toggle Pill in Composer
-    if (DOM.webTogglePill) {
-      DOM.webTogglePill.addEventListener('click', () => {
-        DOM.webTogglePill.classList.toggle('active');
-        const isActive = DOM.webTogglePill.classList.contains('active');
-        state.searchMode = isActive ? 'auto' : 'internal';
-
-        document.querySelectorAll('.mode-pill').forEach(b => {
-          b.classList.toggle('active', b.dataset.mode === state.searchMode);
-        });
-      });
-    }
-
-    // Reindex Trigger
-    if (DOM.reindexBtn) DOM.reindexBtn.addEventListener('click', triggerReindex);
-
-    // Textarea input resize & key events
-    if (DOM.chatInput) {
-      DOM.chatInput.addEventListener('input', () => {
-        DOM.chatInput.style.height = 'auto';
-        DOM.chatInput.style.height = Math.min(DOM.chatInput.scrollHeight, 180) + 'px';
-        updateSendButtonState();
-      });
-
-      DOM.chatInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !e.shiftKey) {
-          e.preventDefault();
-          handleSendMessage();
-        }
-      });
-    }
-
-    if (DOM.sendBtn) DOM.sendBtn.addEventListener('click', () => handleSendMessage());
-
-    // Suggestion Chips (Grounded in real documents)
-    document.querySelectorAll('.suggestion-chip').forEach(card => {
-      card.addEventListener('click', () => {
-        const query = card.dataset.query;
-        const mode = card.dataset.mode || 'auto';
-        if (mode) {
-          state.searchMode = mode;
-          document.querySelectorAll('.mode-pill').forEach(b => {
-            b.classList.toggle('active', b.dataset.mode === mode);
-          });
-          updateWebTogglePillState();
-        }
-        handleSendMessage(query);
-      });
-    });
-
-    // Keyboard Shortcuts (Ctrl+K)
-    window.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
-        e.preventDefault();
-        createNewSession();
-      }
-    });
-
-    // Upload Modal Triggers
-    if (DOM.sidebarUploadBtn) DOM.sidebarUploadBtn.addEventListener('click', openUploadModal);
-    if (DOM.composerAttachBtn) DOM.composerAttachBtn.addEventListener('click', openUploadModal);
-    if (DOM.closeUploadModalBtn) DOM.closeUploadModalBtn.addEventListener('click', closeUploadModal);
-    if (DOM.cancelUploadBtn) DOM.cancelUploadBtn.addEventListener('click', closeUploadModal);
-
-    // Guardrail Alert Close
-    if (DOM.closeGuardrailBtn) {
-      DOM.closeGuardrailBtn.addEventListener('click', () => {
-        if (DOM.guardrailBanner) DOM.guardrailBanner.classList.add('hidden');
-      });
-    }
-
-    setupUploadDropzone();
-  }
-
-  function updateSendButtonState() {
-    if (!DOM.sendBtn || !DOM.chatInput) return;
-    DOM.sendBtn.disabled = DOM.chatInput.value.trim().length === 0;
-  }
-
-  function updateWebTogglePillState() {
-    if (!DOM.webTogglePill) return;
-    DOM.webTogglePill.classList.toggle('active', state.searchMode !== 'internal');
-  }
-
-  function scrollToBottom() {
-    if (DOM.chatViewport) {
-      DOM.chatViewport.scrollTop = DOM.chatViewport.scrollHeight;
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Markdown & Utility Formatting
-  // ---------------------------------------------------------------------------
   function escapeHtml(str) {
-    if (!str) return '';
     return String(str)
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
@@ -803,92 +165,669 @@
       .replace(/"/g, '&quot;');
   }
 
-  function formatMarkdown(text) {
-    if (!text) return '';
-    text = text.replace(/(?:\[🌐\s*[^\]]+\]\([^\)]+\)\s*){2,}/g, '').trim();
-    let html = escapeHtml(text);
-
-    // Code Blocks
-    html = html.replace(/```([a-zA-Z0-9_\-\+]*)\n?([\s\S]*?)```/g, (_, lang, code) => {
-      const language = (lang || 'code').toUpperCase();
-      const rawCode = code.trim();
-      return `
-        <div class="code-block-card">
-          <div class="code-block-header">
-            <span class="code-lang-tag">${language}</span>
-            <button class="copy-code-btn" data-code="${escapeHtml(rawCode)}" onclick="copyCodeToClipboard(this)">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              <span>Copy</span>
-            </button>
-          </div>
-          <pre><code>${rawCode}</code></pre>
-        </div>
-      `;
-    });
-
-    // Inline Code
-    html = html.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
-
-    // Bold
-    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-
-    // Markdown Links
-    html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-
-    // Headers
-    html = html.replace(/^### (.*$)/gim, '<h4 class="md-h4">$1</h4>');
-    html = html.replace(/^## (.*$)/gim, '<h3 class="md-h3">$1</h3>');
-    html = html.replace(/^# (.*$)/gim, '<h2 class="md-h2">$1</h2>');
-
-    // Bullet Lists
-    html = html.replace(/^\s*[\-\*]\s+(.*)$/gm, '<li>$1</li>');
-    html = html.replace(/(<li>.*<\/li>)/s, '<ul class="md-list">$1</ul>');
-
-    // Paragraph splits
-    return html.split('\n\n').map(p => {
-      if (p.startsWith('<div class="code-block-card">') || p.startsWith('<ul') || p.startsWith('<h2') || p.startsWith('<h3') || p.startsWith('<h4')) {
-        return p;
+  // ---------------- API Calls ----------------
+  async function checkHealth() {
+    try {
+      const t0 = performance.now();
+      const resp = await fetch('/health');
+      const ms = Math.round(performance.now() - t0);
+      if (resp.ok) {
+        DOM.statusDot.className = 'status-dot online';
+        DOM.statusText.textContent = `Connected (${ms}ms)`;
+      } else {
+        DOM.statusDot.className = 'status-dot offline';
+        DOM.statusText.textContent = 'Degraded';
       }
-      return `<p>${p.replace(/\n/g, '<br>')}</p>`;
-    }).join('');
+    } catch {
+      DOM.statusDot.className = 'status-dot offline';
+      DOM.statusText.textContent = 'Reconnecting...';
+    }
   }
 
-  window.copyCodeToClipboard = function(btn) {
-    const code = btn.getAttribute('data-code');
-    if (!code) return;
-    navigator.clipboard.writeText(code).then(() => {
-      const span = btn.querySelector('span');
-      if (span) {
-        const orig = span.textContent;
-        span.textContent = 'Copied!';
-        btn.classList.add('copied');
-        setTimeout(() => {
-          span.textContent = orig;
-          btn.classList.remove('copied');
-        }, 2000);
+  async function fetchConfig() {
+    try {
+      const resp = await fetch('/config');
+      if (!resp.ok) return;
+      const cfg = await resp.json();
+      if (cfg.active_providers?.length) {
+        DOM.providerText.textContent = cfg.active_providers.map((p) => p.toUpperCase()).join(' → ');
       }
-    }).catch(err => console.error('Copy error:', err));
-  };
+      DOM.modeTag.textContent = cfg.is_live_ready ? 'Live LLM' : 'Fallback Mode';
+    } catch { /* non-critical */ }
+  }
 
-  window.copyMessageText = function(btn) {
-    const text = btn.getAttribute('data-text');
-    if (!text) return;
-    navigator.clipboard.writeText(text).then(() => {
-      const span = btn.querySelector('span');
-      if (span) {
-        const orig = span.textContent;
-        span.textContent = 'Copied!';
-        btn.classList.add('copied');
-        setTimeout(() => {
-          span.textContent = orig;
-          btn.classList.remove('copied');
-        }, 2000);
+  async function fetchStats() {
+    try {
+      const resp = await fetch('/stats', { headers: authHeaders(false) });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      DOM.statDocs.textContent = data.document_count ?? '0';
+      DOM.statChunks.textContent = data.chunk_count ?? '0';
+      DOM.statSize.textContent = formatBytes(data.total_bytes || 0);
+    } catch { /* non-critical */ }
+  }
+
+  async function fetchDocuments() {
+    try {
+      const resp = await fetch('/documents', { headers: authHeaders(false) });
+      if (!resp.ok) return;
+      const data = await resp.json();
+      state.documents = data.documents || [];
+      renderDocuments();
+    } catch { /* non-critical */ }
+  }
+
+  async function openPreview(filename) {
+    state.activePreviewFile = filename;
+    DOM.previewName.textContent = filename;
+    DOM.previewMeta.textContent = 'Loading preview...';
+    DOM.previewContent.textContent = '';
+    DOM.previewModal.classList.remove('hidden');
+    try {
+      const resp = await fetch(`/documents/${encodeURIComponent(filename)}/preview`, {
+        headers: authHeaders(false)
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      DOM.previewMeta.textContent = `${formatBytes(data.size_bytes)} · ${data.total_chars.toLocaleString()} chars${data.truncated ? ' (truncated preview)' : ''}`;
+      DOM.previewContent.textContent = data.content || '(Empty document)';
+    } catch (err) {
+      DOM.previewMeta.textContent = 'Failed to load preview';
+      DOM.previewContent.textContent = String(err.message || err);
+    }
+  }
+
+  async function deleteDocument(filename) {
+    if (!confirm(`Delete "${filename}" from the knowledge base and reindex?`)) return;
+    try {
+      const resp = await fetch(`/documents/${encodeURIComponent(filename)}?reindex=true`, {
+        method: 'DELETE',
+        headers: authHeaders(false)
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      DOM.previewModal.classList.add('hidden');
+      toast(`Deleted ${filename}`);
+      await Promise.all([fetchDocuments(), fetchStats()]);
+    } catch (err) {
+      toast(`Delete failed: ${err.message}`, 'err');
+    }
+  }
+
+  async function openEvalModal() {
+    DOM.evalModal.classList.remove('hidden');
+    DOM.evalBody.innerHTML = 'Loading metrics...';
+    try {
+      const [statsRes, evalRes] = await Promise.all([
+        fetch('/stats', { headers: authHeaders(false) }),
+        fetch('/eval/summary')
+      ]);
+      const stats = statsRes.ok ? await statsRes.json() : null;
+      const ev = evalRes.ok ? await evalRes.json() : null;
+
+      let html = '';
+      if (stats) {
+        html += `<div class="eval-kpi-grid">
+          <div class="eval-kpi"><div class="eval-kpi-val">${stats.document_count}</div><div class="eval-kpi-label">Indexed Docs</div></div>
+          <div class="eval-kpi"><div class="eval-kpi-val">${stats.chunk_count}</div><div class="eval-kpi-label">Vector Chunks</div></div>
+          <div class="eval-kpi"><div class="eval-kpi-val">${formatBytes(stats.total_bytes)}</div><div class="eval-kpi-label">Total Size</div></div>
+          <div class="eval-kpi"><div class="eval-kpi-val">${ev ? ev.overall_pass_rate_pct + '%' : '—'}</div><div class="eval-kpi-label">Eval Pass Rate</div></div>
+        </div>`;
       }
-    }).catch(err => console.error('Copy error:', err));
-  };
+      if (ev && ev.total_cases > 0) {
+        DOM.evalSubtitle.textContent = `Source: ${ev.source_file} · ${ev.provider} / ${ev.model} (${ev.total_passed}/${ev.total_cases} passed)`;
+        html += '<div>';
+        Object.entries(ev.category_breakdown || {}).forEach(([cat, info]) => {
+          const pct = info.pass_rate_pct ?? 0;
+          const label = cat.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+          html += `<div class="eval-row">
+            <div class="eval-row-top"><span>${escapeHtml(label)}</span><span>${info.passed}/${info.total} (${pct}%)</span></div>
+            <div class="eval-bar"><div class="eval-bar-fill" style="width:${pct}%"></div></div>
+          </div>`;
+        });
+        html += '</div>';
+      } else {
+        DOM.evalSubtitle.textContent = 'No persisted eval results found yet.';
+      }
+      DOM.evalBody.innerHTML = html;
+    } catch {
+      DOM.evalBody.innerHTML = '<p>Unable to load metrics right now.</p>';
+    }
+  }
 
-  document.addEventListener('DOMContentLoaded', init);
+  async function reindexKB() {
+    DOM.reindexBtn.disabled = true;
+    DOM.reindexBtnText.textContent = 'Indexing...';
+    try {
+      const resp = await fetch('/reindex?strategy=semantic', {
+        method: 'POST',
+        headers: authHeaders(false)
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      const data = await resp.json();
+      toast(`Reindexed ${data.chunks_indexed} semantic chunks`);
+      fetchStats();
+    } catch (err) {
+      toast(`Reindex failed: ${err.message}`, 'err');
+    } finally {
+      DOM.reindexBtn.disabled = false;
+      DOM.reindexBtnText.textContent = 'Reindex';
+    }
+  }
+
+  // ---------------- Sessions ----------------
+  function loadSessions() {
+    try {
+      state.sessions = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    } catch {
+      state.sessions = [];
+    }
+  }
+
+  function saveSessions() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.sessions));
+    } catch { /* ignore */ }
+  }
+
+  function activeSession() {
+    return state.sessions.find((s) => s.id === state.activeSessionId) || null;
+  }
+
+  function createSession() {
+    const s = { id: 's_' + Date.now(), title: 'New Conversation', createdAt: new Date().toISOString(), messages: [] };
+    state.sessions.unshift(s);
+    saveSessions();
+    switchSession(s.id);
+  }
+
+  function switchSession(id) {
+    state.activeSessionId = id;
+    const s = activeSession();
+    if (!s) return;
+    DOM.activeTitle.textContent = s.title;
+    renderChats();
+    renderMessages(s.messages);
+  }
+
+  function exportActiveChat() {
+    const s = activeSession();
+    if (!s || s.messages.length === 0) {
+      toast('Nothing to export in this conversation yet.', 'err');
+      return;
+    }
+    const md = [
+      `# ${s.title}`,
+      `_Exported ${new Date().toLocaleString()}_`,
+      '',
+      ...s.messages.map((m) => {
+        const who = m.role === 'user' ? '### User' : '### Assistant';
+        const src = m.sources?.length ? `\n\n**Sources:** ${m.sources.map((x) => `\`${x}\``).join(', ')}` : '';
+        return `${who}\n\n${m.text}${src}\n\n---`;
+      })
+    ].join('\n');
+
+    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${s.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40) || 'rag-chat'}.md`;
+    a.click();
+    toast('Conversation exported as Markdown');
+  }
+
+  // ---------------- Markdown Renderer ----------------
+  function renderMarkdown(raw) {
+    let text = escapeHtml(raw || '');
+
+    // Fenced code blocks
+    const blocks = [];
+    text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) => {
+      const idx = blocks.length;
+      blocks.push(
+        `<div class="code-block-wrap"><div class="code-block-head"><span>${lang || 'code'}</span><button class="code-copy-btn" data-code-idx="${idx}">Copy</button></div><pre><code>${code.trim()}</code></pre></div>`
+      );
+      return `@@CODEBLOCK_${idx}@@`;
+    });
+
+    // Inline code
+    text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // Bold / italic
+    text = text.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    text = text.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+    // Links
+    text = text.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+
+    // Simple tables & paragraphs
+    const lines = text.split('\n');
+    const out = [];
+    let inList = null;
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        continue;
+      }
+      if (/^@@CODEBLOCK_\d+@@$/.test(line)) {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        out.push(line);
+        continue;
+      }
+      if (line.startsWith('### ')) {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        out.push(`<h3>${line.slice(4)}</h3>`);
+      } else if (line.startsWith('## ')) {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        out.push(`<h2>${line.slice(3)}</h2>`);
+      } else if (line.startsWith('# ')) {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        out.push(`<h1>${line.slice(2)}</h1>`);
+      } else if (line.startsWith('&gt; ')) {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        out.push(`<blockquote>${line.slice(5)}</blockquote>`);
+      } else if (/^[-*]\s+/.test(line)) {
+        if (inList !== 'ul') {
+          if (inList) out.push(`</${inList}>`);
+          out.push('<ul>'); inList = 'ul';
+        }
+        out.push(`<li>${line.replace(/^[-*]\s+/, '')}</li>`);
+      } else if (/^\d+\.\s+/.test(line)) {
+        if (inList !== 'ol') {
+          if (inList) out.push(`</${inList}>`);
+          out.push('<ol>'); inList = 'ol';
+        }
+        out.push(`<li>${line.replace(/^\d+\.\s+/, '')}</li>`);
+      } else {
+        if (inList) { out.push(`</${inList}>`); inList = null; }
+        out.push(`<p>${line}</p>`);
+      }
+    }
+    if (inList) out.push(`</${inList}>`);
+
+    let html = out.join('');
+    blocks.forEach((b, idx) => { html = html.replace(`@@CODEBLOCK_${idx}@@`, b); });
+    return html;
+  }
+
+  // ---------------- Rendering ----------------
+  function renderChats() {
+    DOM.chatsList.innerHTML = '';
+    state.sessions.forEach((s) => {
+      const div = document.createElement('div');
+      div.className = `chat-item${s.id === state.activeSessionId ? ' active' : ''}`;
+      div.innerHTML = `<span class="chat-item-title">${escapeHtml(s.title)}</span><button class="chat-del-btn" title="Delete">&times;</button>`;
+      div.addEventListener('click', () => switchSession(s.id));
+      div.querySelector('.chat-del-btn').addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.sessions = state.sessions.filter((x) => x.id !== s.id);
+        saveSessions();
+        if (state.sessions.length === 0) createSession();
+        else switchSession(state.sessions[0].id);
+      });
+      DOM.chatsList.appendChild(div);
+    });
+  }
+
+  function renderDocuments() {
+    const q = state.docFilter.toLowerCase();
+    const filtered = state.documents.filter((d) => !q || d.filename.toLowerCase().includes(q));
+    DOM.docCounter.textContent = String(state.documents.length);
+    DOM.docsList.innerHTML = '';
+
+    filtered.forEach((d) => {
+      const ext = (d.suffix || '').replace('.', '') || 'doc';
+      const row = document.createElement('div');
+      row.className = 'doc-item';
+      row.innerHTML = `
+        <div class="doc-item-main" title="Preview ${escapeHtml(d.filename)} (${formatBytes(d.size_bytes)})">
+          <span class="doc-ext">${escapeHtml(ext)}</span>
+          <span class="doc-name">${escapeHtml(d.filename)}</span>
+        </div>
+        <div class="doc-actions">
+          <button class="doc-act-btn del" title="Delete">✕</button>
+        </div>
+      `;
+      row.querySelector('.doc-item-main').addEventListener('click', () => openPreview(d.filename));
+      row.querySelector('.doc-act-btn.del').addEventListener('click', (e) => {
+        e.stopPropagation();
+        deleteDocument(d.filename);
+      });
+      DOM.docsList.appendChild(row);
+    });
+  }
+
+  function renderMessages(messages) {
+    DOM.stream.innerHTML = '';
+    DOM.welcome.classList.toggle('hidden', messages.length > 0);
+    messages.forEach((m) => appendMessageEl(m));
+    DOM.viewport.scrollTop = DOM.viewport.scrollHeight;
+  }
+
+  function appendMessageEl(m) {
+    const wrap = document.createElement('div');
+    wrap.className = `msg ${m.role}`;
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg-bubble md-body';
+
+    if (m.role === 'user') {
+      bubble.textContent = m.text;
+    } else {
+      bubble.innerHTML = renderMarkdown(m.text);
+
+      // Copy code block listeners
+      bubble.querySelectorAll('.code-copy-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const code = btn.closest('.code-block-wrap')?.querySelector('code')?.textContent || '';
+          navigator.clipboard?.writeText(code);
+          btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+        });
+      });
+
+      // Citations
+      const intSources = m.sources || [];
+      const webSources = m.structured_sources?.web || [];
+      if (intSources.length || webSources.length) {
+        const meta = document.createElement('div');
+        meta.className = 'msg-meta';
+        intSources.forEach((s) => {
+          const chip = document.createElement('button');
+          chip.className = 'source-chip';
+          chip.textContent = `📄 ${s}`;
+          chip.title = 'Click to preview document';
+          chip.addEventListener('click', () => openPreview(s));
+          meta.appendChild(chip);
+        });
+        webSources.forEach((w) => {
+          if (!w?.url) return;
+          const a = document.createElement('a');
+          a.className = 'source-chip web';
+          a.href = w.url;
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          a.textContent = `🌐 ${w.title || w.url}`;
+          meta.appendChild(a);
+        });
+        bubble.appendChild(meta);
+      }
+    }
+
+    wrap.appendChild(bubble);
+
+    if (m.role === 'assistant') {
+      const actions = document.createElement('div');
+      actions.className = 'msg-actions';
+      const copyBtn = document.createElement('button');
+      copyBtn.className = 'action-pill';
+      copyBtn.textContent = 'Copy answer';
+      copyBtn.addEventListener('click', () => {
+        navigator.clipboard?.writeText(m.text);
+        copyBtn.textContent = 'Copied!';
+        setTimeout(() => { copyBtn.textContent = 'Copy answer'; }, 1500);
+      });
+      actions.appendChild(copyBtn);
+
+      if (m.latencyMs) {
+        const lat = document.createElement('span');
+        lat.textContent = `${m.latencyMs}ms`;
+        actions.appendChild(lat);
+      }
+      const piiCount = m.pii_redactions ? Object.values(m.pii_redactions).reduce((a, b) => a + b, 0) : 0;
+      if (piiCount > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'pii-badge';
+        badge.textContent = `${piiCount} PII redacted`;
+        actions.appendChild(badge);
+      }
+      wrap.appendChild(actions);
+    }
+
+    DOM.stream.appendChild(wrap);
+  }
+
+  // ---------------- Send Query ----------------
+  async function handleSend(textOverride) {
+    const query = (textOverride ?? DOM.input.value).trim();
+    if (!query) return;
+
+    const s = activeSession();
+    if (!s) return;
+
+    DOM.welcome.classList.add('hidden');
+    DOM.guardBanner.classList.add('hidden');
+    DOM.rateBanner.classList.add('hidden');
+
+    if (s.messages.length === 0) {
+      s.title = query.slice(0, 42) + (query.length > 42 ? '…' : '');
+      DOM.activeTitle.textContent = s.title;
+      renderChats();
+    }
+
+    const userMsg = { role: 'user', text: query };
+    s.messages.push(userMsg);
+    appendMessageEl(userMsg);
+    DOM.input.value = '';
+    DOM.input.style.height = 'auto';
+    DOM.sendBtn.disabled = true;
+    saveSessions();
+
+    // Typing placeholder
+    const loader = document.createElement('div');
+    loader.className = 'msg assistant';
+    loader.innerHTML = `<div class="msg-bubble"><div class="typing-dots"><span></span><span></span><span></span></div></div>`;
+    DOM.stream.appendChild(loader);
+    DOM.viewport.scrollTop = DOM.viewport.scrollHeight;
+
+    const t0 = performance.now();
+    try {
+      const history = s.messages.slice(-6).map((m) => ({ role: m.role, content: m.text }));
+      const resp = await fetch('/query', {
+        method: 'POST',
+        headers: authHeaders(true),
+        body: JSON.stringify({ query, conversation_history: history, search_mode: state.searchMode })
+      });
+
+      loader.remove();
+
+      if (resp.status === 400) {
+        const err = await resp.json();
+        DOM.guardMsg.textContent = err.detail?.reason || 'Query rejected by safety guardrail.';
+        DOM.guardBanner.classList.remove('hidden');
+        return;
+      }
+      if (resp.status === 429) {
+        DOM.rateMsg.textContent = 'Rate limit reached. Please retry shortly.';
+        DOM.rateBanner.classList.remove('hidden');
+        return;
+      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+      const data = await resp.json();
+      const assistantMsg = {
+        role: 'assistant',
+        text: data.answer || 'No answer returned.',
+        sources: data.sources || [],
+        structured_sources: data.structured_sources || { internal: [], web: [] },
+        pii_redactions: data.pii_redactions || {},
+        latencyMs: Math.round(performance.now() - t0)
+      };
+      s.messages.push(assistantMsg);
+      appendMessageEl(assistantMsg);
+      saveSessions();
+      DOM.viewport.scrollTop = DOM.viewport.scrollHeight;
+    } catch (err) {
+      loader.remove();
+      toast(`Query failed: ${err.message}`, 'err');
+    }
+  }
+
+  // ---------------- Upload ----------------
+  function setPendingFile(file) {
+    state.pendingUploadFile = file;
+    DOM.dropzoneFile.textContent = file ? `${file.name} (${formatBytes(file.size)})` : 'No file selected';
+    DOM.submitUploadBtn.disabled = !file;
+  }
+
+  async function submitUpload() {
+    if (!state.pendingUploadFile) return;
+    DOM.submitUploadBtn.disabled = true;
+    DOM.progressWrap.classList.remove('hidden');
+    DOM.progressBar.style.width = '45%';
+
+    const form = new FormData();
+    form.append('file', state.pendingUploadFile);
+
+    try {
+      const reindex = DOM.reindexToggle.checked;
+      const resp = await fetch(`/upload?reindex=${reindex}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${state.authToken}` },
+        body: form
+      });
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.detail || `HTTP ${resp.status}`);
+      }
+      DOM.progressBar.style.width = '100%';
+      const data = await resp.json();
+      toast(`Uploaded ${data.filename} (${data.chunks_indexed} chunks indexed)`);
+      setTimeout(() => {
+        DOM.uploadModal.classList.add('hidden');
+        DOM.progressWrap.classList.add('hidden');
+        DOM.progressBar.style.width = '0%';
+        setPendingFile(null);
+      }, 450);
+      await Promise.all([fetchDocuments(), fetchStats()]);
+    } catch (err) {
+      DOM.progressWrap.classList.add('hidden');
+      DOM.submitUploadBtn.disabled = false;
+      toast(`Upload failed: ${err.message}`, 'err');
+    }
+  }
+
+  // ---------------- Event Wiring ----------------
+  function bindEvents() {
+    DOM.toggleSidebarBtn?.addEventListener('click', () => DOM.sidebar.classList.toggle('collapsed'));
+    DOM.newChatBtn?.addEventListener('click', createSession);
+    DOM.clearChatsBtn?.addEventListener('click', () => {
+      if (!confirm('Clear all saved conversations?')) return;
+      state.sessions = [];
+      createSession();
+    });
+
+    DOM.docSearchInput?.addEventListener('input', (e) => {
+      state.docFilter = e.target.value;
+      renderDocuments();
+    });
+
+    DOM.reindexBtn?.addEventListener('click', reindexKB);
+    DOM.themeBtn?.addEventListener('click', () => applyTheme(state.theme === 'dark' ? 'light' : 'dark'));
+    DOM.exportChatBtn?.addEventListener('click', exportActiveChat);
+    DOM.openEvalBtn?.addEventListener('click', openEvalModal);
+    DOM.closeEvalBtn?.addEventListener('click', () => DOM.evalModal.classList.add('hidden'));
+    DOM.closeGuardBtn?.addEventListener('click', () => DOM.guardBanner.classList.add('hidden'));
+
+    // Settings
+    DOM.openSettingsBtn?.addEventListener('click', () => {
+      DOM.authTokenInput.value = state.authToken;
+      DOM.settingsModal.classList.remove('hidden');
+    });
+    const closeSettings = () => DOM.settingsModal.classList.add('hidden');
+    DOM.closeSettingsBtn?.addEventListener('click', closeSettings);
+    DOM.cancelSettingsBtn?.addEventListener('click', closeSettings);
+    DOM.saveSettingsBtn?.addEventListener('click', () => {
+      const val = DOM.authTokenInput.value.trim();
+      if (val) {
+        state.authToken = val;
+        localStorage.setItem(AUTH_KEY, val);
+        toast('API token updated');
+        fetchDocuments();
+        fetchStats();
+      }
+      closeSettings();
+    });
+
+    // Mode pills
+    document.querySelectorAll('.mode-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mode-pill').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        state.searchMode = btn.dataset.mode;
+        DOM.webToggle.classList.toggle('active', state.searchMode === 'auto' || state.searchMode === 'web');
+      });
+    });
+
+    DOM.webToggle?.addEventListener('click', () => {
+      const nextMode = state.searchMode === 'internal' ? 'auto' : 'internal';
+      state.searchMode = nextMode;
+      document.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b.dataset.mode === nextMode));
+      DOM.webToggle.classList.toggle('active', nextMode !== 'internal');
+      toast(`Search mode: ${nextMode.toUpperCase()}`);
+    });
+
+    // Suggestion cards
+    document.querySelectorAll('.suggestion-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        if (card.dataset.mode) {
+          state.searchMode = card.dataset.mode;
+          document.querySelectorAll('.mode-pill').forEach((b) => b.classList.toggle('active', b.dataset.mode === state.searchMode));
+        }
+        handleSend(card.dataset.query);
+      });
+    });
+
+    // Composer input
+    DOM.input?.addEventListener('input', () => {
+      DOM.sendBtn.disabled = !DOM.input.value.trim();
+      DOM.input.style.height = 'auto';
+      DOM.input.style.height = Math.min(DOM.input.scrollHeight, 160) + 'px';
+    });
+    DOM.input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        handleSend();
+      }
+    });
+    DOM.sendBtn?.addEventListener('click', () => handleSend());
+
+    // Upload modal
+    const openUpload = () => DOM.uploadModal.classList.remove('hidden');
+    const closeUpload = () => DOM.uploadModal.classList.add('hidden');
+    DOM.sidebarUploadBtn?.addEventListener('click', openUpload);
+    DOM.attachBtn?.addEventListener('click', openUpload);
+    DOM.closeUploadBtn?.addEventListener('click', closeUpload);
+    DOM.cancelUploadBtn?.addEventListener('click', closeUpload);
+    DOM.dropzoneBrowseBtn?.addEventListener('click', () => DOM.fileInput.click());
+    DOM.fileInput?.addEventListener('change', (e) => setPendingFile(e.target.files[0] || null));
+    DOM.submitUploadBtn?.addEventListener('click', submitUpload);
+
+    DOM.dropzone?.addEventListener('dragover', (e) => { e.preventDefault(); DOM.dropzone.classList.add('dragover'); });
+    DOM.dropzone?.addEventListener('dragleave', () => DOM.dropzone.classList.remove('dragover'));
+    DOM.dropzone?.addEventListener('drop', (e) => {
+      e.preventDefault();
+      DOM.dropzone.classList.remove('dragover');
+      setPendingFile(e.dataTransfer.files[0] || null);
+    });
+
+    // Preview modal
+    DOM.closePreviewBtn?.addEventListener('click', () => DOM.previewModal.classList.add('hidden'));
+    DOM.previewDeleteBtn?.addEventListener('click', () => {
+      if (state.activePreviewFile) deleteDocument(state.activePreviewFile);
+    });
+
+    // Keyboard shortcuts
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        createSession();
+      } else if (e.key === 'Escape') {
+        DOM.uploadModal.classList.add('hidden');
+        DOM.previewModal.classList.add('hidden');
+        DOM.evalModal.classList.add('hidden');
+        DOM.settingsModal.classList.add('hidden');
+      }
+    });
+  }
+
+  init();
 })();

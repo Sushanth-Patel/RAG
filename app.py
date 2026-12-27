@@ -33,7 +33,9 @@ if "XDG_CACHE_HOME" not in os.environ:
         os.makedirs(tmp_cache, exist_ok=True)
         os.environ["XDG_CACHE_HOME"] = tmp_cache
 
+import json
 from fastapi import FastAPI, Depends, Header, HTTPException, Request, Response, status, UploadFile, File
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -87,9 +89,18 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Agentic RAG Pipeline API",
-    version="1.0.0",
-    description="Production-hardened Agentic RAG API with RBAC, rate-limiting, and security guardrails.",
+    version="2.0.0",
+    description="Production-hardened Agentic RAG API with RBAC, hybrid ChromaDB + BM25 search, document management, evaluation metrics, and security guardrails.",
     lifespan=lifespan
+)
+
+# Enable CORS for local development & decoupled frontends
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 # Shared Service Singletons
@@ -265,9 +276,134 @@ def health_check():
     """Unauthenticated health probe endpoint for container and uptime monitoring."""
     return {
         "status": "ok",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "live_ready": live_agent.llm.is_live_ready,
         "default_mode": "mock" if force_mock_default else "live"
+    }
+
+
+@app.get("/stats", tags=["Monitoring"])
+def get_kb_stats(user: AuthenticatedUser = Depends(get_current_user)):
+    """Returns live knowledge base statistics: documents, total bytes, and vector chunk count."""
+    docs_path = Path("data/sample_docs")
+    doc_count = 0
+    total_bytes = 0
+    ext_breakdown: Dict[str, int] = {}
+
+    if docs_path.exists():
+        for f in docs_path.glob("*.*"):
+            if f.is_file() and not f.name.startswith("."):
+                doc_count += 1
+                total_bytes += f.stat().st_size
+                ext = f.suffix.lower() or "other"
+                ext_breakdown[ext] = ext_breakdown.get(ext, 0) + 1
+
+    try:
+        chunk_count = shared_vector_store.count()
+    except Exception:
+        chunk_count = 0
+
+    providers = [p["name"] for p in live_agent.llm.providers_chain] if hasattr(live_agent.llm, "providers_chain") else ["mock"]
+
+    return {
+        "document_count": doc_count,
+        "total_bytes": total_bytes,
+        "chunk_count": chunk_count,
+        "extensions": ext_breakdown,
+        "active_providers": providers,
+        "is_live_ready": live_agent.llm.is_live_ready,
+        "user_id": user.user_id
+    }
+
+
+@app.get("/eval/summary", tags=["Evaluation"])
+def get_eval_summary():
+    """Returns the latest persisted benchmark evaluation metrics."""
+    for candidate in (Path("eval/eval_results_live.json"), Path("eval/eval_results.json")):
+        if candidate.exists():
+            try:
+                data = json.loads(candidate.read_text(encoding="utf-8"))
+                return {
+                    "source_file": candidate.name,
+                    "execution_mode": data.get("execution_mode", "unknown"),
+                    "provider": data.get("provider", "unknown"),
+                    "model": data.get("model", "unknown"),
+                    "total_cases": data.get("total_cases", 0),
+                    "total_passed": data.get("total_passed", 0),
+                    "overall_pass_rate_pct": data.get("overall_pass_rate_pct", 0.0),
+                    "category_breakdown": data.get("category_breakdown", {})
+                }
+            except Exception as exc:
+                logger.warning("Failed to parse eval results file %s: %s", candidate, exc)
+    return {
+        "source_file": None,
+        "total_cases": 0,
+        "total_passed": 0,
+        "overall_pass_rate_pct": 0.0,
+        "category_breakdown": {}
+    }
+
+
+def _resolve_safe_doc_path(filename: str) -> Path:
+    """Safely resolves a document path inside data/sample_docs and blocks path traversal."""
+    docs_root = Path("data/sample_docs").resolve()
+    clean_name = Path(filename).name
+    if not clean_name or clean_name != filename or ".." in filename or "/" in filename or "\\" in filename:
+        raise HTTPException(status_code=400, detail="Invalid filename.")
+    target = (docs_root / clean_name).resolve()
+    if target.parent != docs_root or not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail=f"Document '{clean_name}' not found.")
+    return target
+
+
+@app.get("/documents/{filename}/preview", tags=["Administration"])
+def preview_document(filename: str, max_chars: int = 12000, user: AuthenticatedUser = Depends(get_current_user)):
+    """Returns a safe text preview of an indexed document."""
+    target = _resolve_safe_doc_path(filename)
+    try:
+        full_text = DocumentParser.to_text(target)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Could not parse '{target.name}': {exc}")
+
+    cap = max(500, min(max_chars, 50000))
+    truncated = len(full_text) > cap
+    return {
+        "filename": target.name,
+        "size_bytes": target.stat().st_size,
+        "suffix": target.suffix.lower(),
+        "total_chars": len(full_text),
+        "truncated": truncated,
+        "content": full_text[:cap]
+    }
+
+
+@app.delete("/documents/{filename}", tags=["Administration"])
+def delete_document(
+    filename: str,
+    reindex: bool = True,
+    user: AuthenticatedUser = Depends(get_current_user)
+):
+    """Deletes a document from the knowledge base and optionally reindexes the vector store."""
+    target = _resolve_safe_doc_path(filename)
+    target.unlink()
+    logger.info("Document deleted by '%s': %s", user.user_id, target.name)
+
+    chunks_indexed = 0
+    if reindex:
+        with _reindex_lock:
+            shared_vector_store.clear()
+            chunker = SemanticChunker(target_chunk_size=500, max_chunk_size=800, overlap=50)
+            chunks = chunker.chunk_directory(Path("data/sample_docs"), glob_pattern=None)
+            if chunks:
+                shared_vector_store.add_chunks(chunks)
+            chunks_indexed = len(chunks)
+
+    return {
+        "status": "deleted",
+        "filename": target.name,
+        "reindexed": reindex,
+        "chunks_indexed": chunks_indexed,
+        "user_id": user.user_id
     }
 
 
@@ -404,17 +540,25 @@ _reindex_lock = threading.Lock()
 
 
 @app.post("/reindex", response_model=ReindexResponse, tags=["Administration"])
-def reindex_knowledge_base(user: AuthenticatedUser = Depends(get_current_user)):
-    """Reindexes sample documents into the vector store."""
-    logger.info("Reindexing triggered by authenticated user: %s", user.user_id)
+def reindex_knowledge_base(
+    strategy: str = "semantic",
+    user: AuthenticatedUser = Depends(get_current_user)
+):
+    """Reindexes sample documents into the vector store using semantic (default) or naive chunking."""
+    logger.info("Reindexing (%s) triggered by authenticated user: %s", strategy, user.user_id)
     docs_path = Path("data/sample_docs")
     if not docs_path.exists():
         raise HTTPException(status_code=404, detail="Documentation directory 'data/sample_docs' not found.")
 
     with _reindex_lock:
-        chunker = NaiveChunker(chunk_size=500, overlap=50)
+        shared_vector_store.clear()
+        if strategy == "naive":
+            chunker = NaiveChunker(chunk_size=500, overlap=50)
+        else:
+            chunker = SemanticChunker(target_chunk_size=500, max_chunk_size=800, overlap=50)
         chunks = chunker.chunk_directory(docs_path, glob_pattern=None)
-        shared_vector_store.add_chunks(chunks)
+        if chunks:
+            shared_vector_store.add_chunks(chunks)
 
     return ReindexResponse(
         status="success",
