@@ -20,6 +20,7 @@ if "XDG_CACHE_HOME" not in os.environ:
 
 import hashlib
 import math
+import threading
 import chromadb
 from chromadb.config import Settings
 from chromadb.api.types import EmbeddingFunction, Documents, Embeddings
@@ -67,39 +68,42 @@ class VectorStore:
         self.bm25: Optional[BM25Index] = None
         self.client: Optional[Any] = None
         self._collection: Optional[Any] = None
+        self._lock = threading.RLock()
 
     @property
     def collection(self):
-        """Lazy-loaded ChromaDB collection to ensure fast container startup within 512MB RAM."""
+        """Lazy-loaded, thread-safe ChromaDB collection."""
         if self._collection is None:
-            if self.persist_dir:
-                Path(self.persist_dir).mkdir(parents=True, exist_ok=True)
-                self.client = chromadb.PersistentClient(
-                    path=self.persist_dir,
-                    settings=Settings(anonymized_telemetry=False)
-                )
-            else:
-                self.client = chromadb.Client(settings=Settings(anonymized_telemetry=False))
+            with self._lock:
+                if self._collection is None:
+                    if self.persist_dir:
+                        Path(self.persist_dir).mkdir(parents=True, exist_ok=True)
+                        self.client = chromadb.PersistentClient(
+                            path=self.persist_dir,
+                            settings=Settings(anonymized_telemetry=False)
+                        )
+                    else:
+                        self.client = chromadb.Client(settings=Settings(anonymized_telemetry=False))
 
-            use_fast = os.getenv("USE_LIGHTWEIGHT_EMBEDDINGS", "true").lower() in ("true", "1", "yes") or os.getenv("FORCE_MOCK", "false").lower() in ("true", "1", "yes")
-            ef = FastLightweightEmbeddingFunction() if use_fast else None
+                    use_fast = os.getenv("USE_LIGHTWEIGHT_EMBEDDINGS", "true").lower() in ("true", "1", "yes") or os.getenv("FORCE_MOCK", "false").lower() in ("true", "1", "yes")
+                    ef = FastLightweightEmbeddingFunction() if use_fast else None
 
-            try:
-                self._collection = self.client.get_or_create_collection(
-                    name=self.collection_name,
-                    embedding_function=ef,
-                    metadata={"hnsw:space": "cosine"}
-                )
-            except ValueError:
-                try:
-                    self._collection = self.client.get_collection(
-                        name=self.collection_name,
-                        embedding_function=ef
-                    )
-                except Exception:
-                    self._collection = self.client.get_collection(name=self.collection_name)
-            if self.bm25 is None and self._collection.count() > 0:
-                self._init_bm25_from_collection()
+                    try:
+                        self._collection = self.client.get_or_create_collection(
+                            name=self.collection_name,
+                            embedding_function=ef,
+                            metadata={"hnsw:space": "cosine"}
+                        )
+                    except ValueError:
+                        try:
+                            self._collection = self.client.get_collection(
+                                name=self.collection_name,
+                                embedding_function=ef
+                            )
+                        except Exception:
+                            self._collection = self.client.get_collection(name=self.collection_name)
+                    if self.bm25 is None and self._collection.count() > 0:
+                        self._init_bm25_from_collection()
         return self._collection
 
     def _init_bm25_from_collection(self):
@@ -140,15 +144,21 @@ class VectorStore:
         return self.collection.count()
 
     def clear(self):
-        """Removes the existing collection and resets lazy handles so it recreates cleanly."""
-        _ = self.collection  # Ensure lazy client is initialized
-        if self.client is not None:
-            try:
-                self.client.delete_collection(name=self.collection_name)
-            except Exception:
-                pass
-        self._collection = None
-        self.bm25 = None
+        """Removes the existing collection and resets lazy handles in a thread-safe way."""
+        with self._lock:
+            col = self.collection  # Ensure lazy client & collection are initialized under lock
+            if self.client is not None:
+                try:
+                    self.client.delete_collection(name=self.collection_name)
+                except Exception:
+                    try:
+                        existing = col.get()
+                        if existing and existing.get("ids"):
+                            col.delete(ids=existing["ids"])
+                    except Exception:
+                        pass
+            self._collection = None
+            self.bm25 = None
 
     def add_chunks(self, chunks: List[DocumentChunk], batch_size: int = 100):
         """Indexes DocumentChunk objects into ChromaDB and builds the BM25 index."""
